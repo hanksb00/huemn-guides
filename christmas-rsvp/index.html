@@ -303,7 +303,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .edit-note { margin-top: 8px; color: var(--teal); }
 .req { color: var(--teal); }
 
-input[type="text"] {
+input[type="text"], textarea {
   width: 100%;
   min-height: 52px;
   padding: 12px 14px;
@@ -313,9 +313,10 @@ input[type="text"] {
   color: var(--ink);
   font-family: var(--text);
   font-size: 17px;
-  line-height: 1.3;
+  line-height: 1.4;
   appearance: none;
 }
+textarea { min-height: 84px; resize: vertical; }
 ::placeholder { color: var(--muted); opacity: 1; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .choice {
@@ -424,7 +425,7 @@ input[type="text"] {
   line-height: 1.4;
 }
 .error:empty { padding: 0; margin: 0; background: transparent; }
-input[aria-invalid="true"] { border-color: var(--alert-ink); }
+input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--alert-ink); }
 .choice:has(input[aria-invalid="true"]) { border-color: var(--alert-ink); }
 
 .btn {
@@ -452,7 +453,7 @@ input[aria-invalid="true"] { border-color: var(--alert-ink); }
   border: 2px solid var(--teal);
 }
 .btn:disabled { opacity: 0.55; cursor: progress; }
-a:focus-visible, input[type="text"]:focus-visible, .stepper input:focus-visible {
+a:focus-visible, input[type="text"]:focus-visible, textarea:focus-visible, .stepper input:focus-visible {
   outline: 3px solid var(--ice);
   outline-offset: 2px;
 }
@@ -603,8 +604,8 @@ footer { padding: 20px 0 calc(28px + env(safe-area-inset-bottom, 0px)); }
                 <label class="lbl" for="guest-names">Names of your guests <span class="req" aria-hidden="true">*</span></label>
                 <span class="count" aria-hidden="true"><span id="names-count">0</span> / 300</span>
               </div>
-              <input id="guest-names" name="guest_names" type="text" maxlength="300" autocapitalize="words" autocomplete="off" enterkeyhint="send" aria-describedby="names-hint">
-              <p class="hint" id="names-hint">Who you're bringing. 300 characters at most.</p>
+              <textarea id="guest-names" name="guest_names" rows="2" maxlength="300" autocapitalize="words" autocomplete="off" aria-describedby="names-hint"></textarea>
+              <p class="hint" id="names-hint">Who you're bringing. Commas, or one name per line. 300 characters at most.</p>
             </div>
           </div>
 
@@ -785,23 +786,59 @@ footer { padding: 20px 0 calc(28px + env(safe-area-inset-bottom, 0px)); }
     return "We couldn't save your RSVP. Check your connection and try again.";
   }
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function parseGuestNames(raw) {
+    var parts = String(raw || "").split(/\s*(?:\r\n|\n|\r|,|&|\band\b)\s*/i);
+    var names = [];
+    for (var i = 0; i < parts.length; i++) {
+      var name = parts[i].replace(/\s+/g, " ").trim();
+      if (name) names.push(name);
+    }
+    return names;
+  }
+
+  function joinNames(names) {
+    var safe = [];
+    for (var i = 0; i < names.length; i++) safe.push(escapeHtml(names[i]));
+    if (safe.length === 2) return safe[0] + " and " + safe[1];
+    var last = safe.pop();
+    return safe.join(", ") + ", and " + last;
+  }
+
+  function seatSentence(guests, rawNames) {
+    if (guests <= 0) return "We'll save you a seat.";
+    var names = parseGuestNames(rawNames);
+    if (names.length !== guests) {
+      var noun = guests === 1 ? "guest" : "guests";
+      return "We'll save you a seat, and seats for your " + guests + " " + noun + ".";
+    }
+    if (names.length === 1) return "We'll save you a seat, and one for " + escapeHtml(names[0]) + ".";
+    return "We'll save you a seat, and seats for " + joinNames(names) + ".";
+  }
+
   function confirmation(choice, guests, names) {
     if (choice === "no") {
       return {
         title: "We'll miss you",
-        copy: "Thanks for letting us know. Enjoy your evening on " + EVENT.date + "."
+        html: "Thanks for letting us know. Enjoy your evening on " + escapeHtml(EVENT.date) + "."
       };
     }
-    var when = "See you " + EVENT.date + " at " + EVENT.time + ".";
-    if (guests <= 0) return { title: "You're on the list", copy: when + " We'll save you a seat." };
-    if (guests === 1) return { title: "You're on the list", copy: when + " We'll save you a seat, and one for " + names + "." };
-    return { title: "You're on the list", copy: when + " We'll save your seats. You're bringing " + names + "." };
+    var when = "See you " + escapeHtml(EVENT.date) + " at " + escapeHtml(EVENT.time) + ". ";
+    return { title: "You're on the list", html: when + seatSentence(guests, names) };
   }
 
   function showThanks(choice, guests, names) {
     var msg = confirmation(choice, guests, names);
     thanksTitle.textContent = msg.title;
-    thanksCopy.textContent = msg.copy;
+    thanksCopy.innerHTML = msg.html;
     form.hidden = true;
     thanks.hidden = false;
     editNote.hidden = true;
